@@ -1,0 +1,58 @@
+name: Propose Wikimedia documentation formatting
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Wikimedia branch to review against
+        required: true
+        default: master
+      max_files:
+        description: Maximum Markdown files to change
+        required: true
+        default: '20'
+      dry_run:
+        description: List changes without committing or submitting to Gerrit
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout bot
+        uses: actions/checkout@v4
+
+      - name: Install SSH key for Gerrit
+        if: ${{ inputs.dry_run == false }}
+        env:
+          GERRIT_SSH_PRIVATE_KEY: ${{ secrets.GERRIT_SSH_PRIVATE_KEY }}
+        run: |
+          test -n "$GERRIT_SSH_PRIVATE_KEY"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$GERRIT_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H gerrit.wikimedia.org >> ~/.ssh/known_hosts
+
+      - name: Clone Wikimedia core from Gerrit
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: git clone --depth 1 --branch "$BRANCH" https://gerrit.wikimedia.org/r/mediawiki/core.git mediawiki-core
+
+      - name: Run dry-run formatter
+        if: ${{ inputs.dry_run == true }}
+        run: python3 bot.py --repo-dir mediawiki-core --branch '${{ inputs.branch }}' --max-files '${{ inputs.max_files }}' --dry-run
+
+      - name: Submit change for Gerrit review
+        if: ${{ inputs.dry_run == false }}
+        env:
+          GERRIT_USERNAME: ${{ secrets.GERRIT_USERNAME }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          test -n "$GERRIT_USERNAME"
+          export GERRIT_SSH_URL="ssh://${GERRIT_USERNAME}@gerrit.wikimedia.org:29418/mediawiki/core.git"
+          python3 bot.py --repo-dir mediawiki-core --branch "$BRANCH" --max-files '${{ inputs.max_files }}'
