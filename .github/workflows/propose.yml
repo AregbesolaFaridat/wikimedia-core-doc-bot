@@ -1,6 +1,6 @@
 name: Propose Wikimedia documentation formatting
 
-on:
+"on":
   workflow_dispatch:
     inputs:
       branch:
